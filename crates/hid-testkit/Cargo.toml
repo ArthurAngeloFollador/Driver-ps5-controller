@@ -1,0 +1,9 @@
+[package]
+name = "hid-testkit"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Device-agnostic test environment: scenarios, recordings, replay and report sources"
+
+[dependencies]
+hid-core = { path = "../hid-core", features = ["std"] }

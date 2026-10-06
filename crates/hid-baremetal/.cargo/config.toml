@@ -1,0 +1,18 @@
+# Configuração do Cargo para este crate.
+#
+# `target` faz `cargo build` compilar para RISC-V 32 bits sem sistema operacional (em vez de
+# para o Linux x86-64 do seu computador). `-Tlink.ld` usa o nosso mapa de memória.
+# `runner` diz ao `cargo run` como executar o resultado: dentro do QEMU.
+
+[build]
+target = "riscv32imac-unknown-none-elf"
+
+[target.riscv32imac-unknown-none-elf]
+rustflags = ["-C", "link-arg=-Tlink.ld"]
+#   -machine virt      computador RISC-V genérico do QEMU
+#   -bios none         sem firmware: nosso programa é o primeiro código executado
+#   -nographic/-serial a porta serial vai para o terminal (é onde imprimimos)
+#   -icount shift=0   o tempo virtual avança por instrução executada (1 instrução = 1 ns =
+#                     1 ciclo), o que torna os contadores `cycle`/`instret` determinísticos
+#                     em vez de dependentes do tempo real da máquina hospedeira.
+runner = "qemu-system-riscv32 -machine virt -cpu rv32 -smp 1 -m 32M -bios none -nographic -serial stdio -monitor none -icount shift=0,align=off,sleep=off -kernel"

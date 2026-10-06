@@ -1,0 +1,30 @@
+# Workspace: vários crates compilados juntos, compartilhando o mesmo `Cargo.lock` e a pasta
+# `target/`.
+[workspace]
+resolver = "2"
+members = [
+    "crates/hid-core",
+    "crates/hid-testkit",
+    "crates/hid-linux",
+    "crates/hid-bench",
+]
+# O hid-baremetal compila para RISC-V 32 bits (sem SO), então fica de fora do workspace e é
+# construído à parte: entre em crates/hid-baremetal e rode `cargo build --release`
+# (ou use scripts/sim.sh, que faz tudo isso).
+exclude = ["crates/hid-baremetal"]
+
+# Campos compartilhados por todos os crates (cada um os herda com `edition.workspace = true`).
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+# Perfil de otimização (`cargo build --release`, `cargo bench`):
+#   opt-level 3 = otimização máxima; lto = otimiza entre crates; codegen-units 1 = melhor
+#   otimização (compila mais devagar); panic abort = sem desenrolar a pilha (menor e mais
+#   rápido); debug 1 = mantém informação mínima de depuração.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 1

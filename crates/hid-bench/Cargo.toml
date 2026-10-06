@@ -1,0 +1,17 @@
+[package]
+name = "hid-bench"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+hid-core = { path = "../hid-core", features = ["std"] }
+hid-testkit = { path = "../hid-testkit" }
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "decode"
+harness = false

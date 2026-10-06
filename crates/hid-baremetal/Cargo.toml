@@ -1,0 +1,24 @@
+[package]
+name = "hid-baremetal"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Bare-metal (riscv32, QEMU virt) host for hid-core: replays fixtures and measures cycles"
+
+# Crate independente: não faz parte do workspace da raiz, pois compila para outra
+# arquitetura (RISC-V sem SO) e por isso precisa do seu próprio `[workspace]` vazio.
+[workspace]
+
+[dependencies]
+hid-core = { path = "../hid-core" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 1
+
+[profile.dev]
+panic = "abort"
