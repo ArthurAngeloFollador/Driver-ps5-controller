@@ -79,10 +79,10 @@ impl Args {
             None => Ok(default),
         }
     }
-    /// Lê `--kind` (ps4 ou xbox).
+    /// Lê `--kind` (ps4, ps5 ou xbox).
     fn kind(&mut self) -> Res<Option<Kind>> {
         match self.opt("--kind")? {
-            Some(k) => Kind::parse(&k).map(Some).ok_or(format!("unknown kind {k} (ps4|xbox)")),
+            Some(k) => Kind::parse(&k).map(Some).ok_or(format!("unknown kind {k} (ps4|ps5|xbox)")),
             None => Ok(None),
         }
     }
@@ -197,7 +197,7 @@ fn fixtures(a: &mut Args) -> Res<()> {
     let dir = PathBuf::from(a.positional()?);
     a.done()?;
     std::fs::create_dir_all(&dir).map_err(io_err)?;
-    for (kind, tag) in [(Kind::Ps4, "ps4"), (Kind::XboxBluetooth, "xbox")] {
+    for (kind, tag) in [(Kind::Ps4, "ps4"), (Kind::Ps5, "ps5"), (Kind::XboxBluetooth, "xbox")] {
         for sc in Scenario::ALL {
             let samples = scenario::reports(kind, sc, 2500, 250, 1);
             let base = format!("{tag}-{}", sc.name());
