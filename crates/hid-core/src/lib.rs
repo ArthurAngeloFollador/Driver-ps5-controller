@@ -32,6 +32,7 @@
 //!
 //! * [`state`]: o estado normalizado (botões, analógicos, gatilhos, direcional).
 //! * [`ps4`]: decodificador do DualShock 4 (controle oficial dos testes).
+//! * [`ps5`]: decodificador do DualSense (controle usado no experimento, via USB).
 //! * [`xbox`]: decodificador do Xbox Series X|S via Bluetooth.
 //! * [`mod@diff`]: compara dois estados e gera eventos ("botão pressionado", ...).
 //! * [`crc32`]: soma de verificação usada nos relatórios Bluetooth do PS4.
@@ -47,6 +48,7 @@ extern crate std;
 pub mod crc32;
 pub mod diff;
 pub mod ps4;
+pub mod ps5;
 pub mod state;
 pub mod xbox;
 
@@ -90,6 +92,8 @@ pub enum Kind {
     XboxBluetooth,
     /// DualShock 4 via USB (relatório 0x01) ou Bluetooth (relatório 0x11).
     Ps4,
+    /// DualSense (PS5) via USB (relatório 0x01, 64 bytes).
+    Ps5,
 }
 
 impl Kind {
@@ -98,6 +102,7 @@ impl Kind {
         match self {
             Kind::XboxBluetooth => "xbox-bt",
             Kind::Ps4 => "ps4",
+            Kind::Ps5 => "ps5",
         }
     }
 
@@ -106,6 +111,7 @@ impl Kind {
         match s {
             "xbox" | "xbox-bt" => Some(Kind::XboxBluetooth),
             "ps4" | "ds4" => Some(Kind::Ps4),
+            "ps5" | "dualsense" => Some(Kind::Ps5),
             _ => None,
         }
     }
@@ -120,6 +126,7 @@ impl Kind {
 pub enum AnyDecoder {
     Xbox(xbox::XboxBtDecoder),
     Ps4(ps4::Ps4Decoder),
+    Ps5(ps5::Ps5Decoder),
 }
 
 impl AnyDecoder {
@@ -128,6 +135,7 @@ impl AnyDecoder {
         match kind {
             Kind::XboxBluetooth => AnyDecoder::Xbox(xbox::XboxBtDecoder),
             Kind::Ps4 => AnyDecoder::Ps4(ps4::Ps4Decoder::default()),
+            Kind::Ps5 => AnyDecoder::Ps5(ps5::Ps5Decoder),
         }
     }
 }
@@ -140,6 +148,7 @@ impl ReportDecoder for AnyDecoder {
         match self {
             AnyDecoder::Xbox(d) => d.decode(report, out),
             AnyDecoder::Ps4(d) => d.decode(report, out),
+            AnyDecoder::Ps5(d) => d.decode(report, out),
         }
     }
 }

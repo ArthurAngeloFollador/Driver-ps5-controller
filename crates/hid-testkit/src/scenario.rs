@@ -9,7 +9,7 @@
 use crate::rng::Rng;
 use crate::{Payload, Sample};
 use hid_core::state::{Buttons, ControllerState, Hat};
-use hid_core::{Kind, ps4, xbox};
+use hid_core::{Kind, ps4, ps5, xbox};
 
 /// Os tipos de comportamento disponíveis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +133,12 @@ pub fn encode(kind: Kind, s: &ControllerState, counter: u8, buf: &mut [u8; ps4::
         Kind::Ps4 => {
             let mut r = [0u8; ps4::USB_REPORT_LEN];
             ps4::encode_usb(s, counter, &mut r);
+            buf[..r.len()].copy_from_slice(&r);
+            r.len()
+        }
+        Kind::Ps5 => {
+            let mut r = [0u8; ps5::USB_REPORT_LEN];
+            ps5::encode_usb(s, counter, &mut r);
             buf[..r.len()].copy_from_slice(&r);
             r.len()
         }

@@ -29,6 +29,7 @@ fn kind_to_u8(k: Kind) -> u8 {
     match k {
         Kind::XboxBluetooth => 0,
         Kind::Ps4 => 1,
+        Kind::Ps5 => 2,
     }
 }
 
@@ -36,6 +37,7 @@ fn kind_from_u8(v: u8) -> io::Result<Kind> {
     match v {
         0 => Ok(Kind::XboxBluetooth),
         1 => Ok(Kind::Ps4),
+        2 => Ok(Kind::Ps5),
         _ => Err(io::Error::new(io::ErrorKind::InvalidData, "unknown kind in recording")),
     }
 }

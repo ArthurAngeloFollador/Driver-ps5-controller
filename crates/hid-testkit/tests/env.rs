@@ -13,7 +13,7 @@ use hid_testkit::{Payload, VecSource};
 /// o decodificador discordam sobre o formato.
 #[test]
 fn roundtrip_every_scenario_both_devices() {
-    for kind in [Kind::Ps4, Kind::XboxBluetooth] {
+    for kind in [Kind::Ps4, Kind::Ps5, Kind::XboxBluetooth] {
         for sc in Scenario::ALL {
             let samples = scenario::reports(kind, sc, 2000, 250, 42);
             let want: Vec<ControllerState> = states(sc, 2000, 42).iter().map(|s| quantise(kind, s)).collect();

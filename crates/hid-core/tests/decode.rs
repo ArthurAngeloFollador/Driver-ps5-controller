@@ -97,7 +97,7 @@ fn xbox_known_report() {
 #[test]
 fn malformed_input_never_panics() {
     // Todos os comprimentos 0..=100 para cada primeiro byte, mais lixo com padrão.
-    for kind in [Kind::Ps4, Kind::XboxBluetooth] {
+    for kind in [Kind::Ps4, Kind::Ps5, Kind::XboxBluetooth] {
         let mut d = AnyDecoder::new(kind);
         for first in 0..=255u8 {
             for len in 0..=100usize {
