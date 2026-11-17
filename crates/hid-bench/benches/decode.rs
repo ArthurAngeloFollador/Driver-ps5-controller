@@ -35,6 +35,7 @@ fn cases() -> Vec<(String, Kind, Vec<Vec<u8>>)> {
     for sc in [Scenario::Idle, Scenario::Mixed] {
         v.push((format!("ps4-{}", sc.name()), Kind::Ps4, reports(Kind::Ps4, sc, false)));
         v.push((format!("xbox-{}", sc.name()), Kind::XboxBluetooth, reports(Kind::XboxBluetooth, sc, false)));
+        v.push((format!("ps5-{}", sc.name()), Kind::Ps5, reports(Kind::Ps5, sc, false)));
     }
     v.push(("ps4bt-mixed".into(), Kind::Ps4, reports(Kind::Ps4, Scenario::Mixed, true)));
     v
