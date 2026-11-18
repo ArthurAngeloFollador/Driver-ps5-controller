@@ -2,6 +2,7 @@
 name = "baremetal-x86"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 
 # Fora do workspace do repositório: este crate só compila para x86_64-unknown-none.
 [workspace]

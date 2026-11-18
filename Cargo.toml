@@ -16,7 +16,7 @@ exclude = ["crates/hid-baremetal"]
 # Campos compartilhados por todos os crates (cada um os herda com `edition.workspace = true`).
 [workspace.package]
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 
 # Perfil de otimização (`cargo build --release`, `cargo bench`):
 #   opt-level 3 = otimização máxima; lto = otimiza entre crates; codegen-units 1 = melhor

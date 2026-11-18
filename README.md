@@ -343,3 +343,7 @@ Decisões conscientes e pontos ainda não resolvidos:
 | `replay` termina com erro `N reports failed to decode` | os bytes não batem com o `--kind` ou o formato; veja as contagens de CRC/ID/tamanho no resumo |
 | `sim.sh` termina com `MISMATCH` | o firmware e o Linux decodificaram de forma diferente: bug real, investigue o último estado impresso |
 | Botão com nome errado no `watch --evdev` | ajuste a tabela `button_for` em `crates/hid-linux/src/sources.rs` |
+
+## Licença
+
+Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).
