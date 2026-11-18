@@ -1,236 +1,143 @@
 # driver-controller
 
-Driver em Rust para eventos **HID** (*Human Interface Device*) de controles de videogame.
-O mesmo código de decodificação roda em **Linux** e em um ambiente **bare-metal simulado**
-(RISC-V no QEMU), para que testes e benchmarks sejam comparáveis.
+Código do trabalho **"Análise do comportamento de um controle de videogame USB-HID em
+ambientes bare-metal e com sistema operacional"** (URI Campus Erechim, 2026).
 
-* **Controle oficial dos testes:** PS4 (DualShock 4).
-* **Controle usado no desenvolvimento:** Xbox Series X|S.
+O trabalho compara como um controle **Sony DualSense (PS5)**, ligado por cabo USB, tem seus
+relatórios HID processados em dois ambientes, usando **latência** e **uso de CPU**:
 
-> Este README assume pouco conhecimento prévio de Rust ou de HID. Se for seu primeiro
-> contato, leia as seções na ordem; o código-fonte também está bastante comentado em português.
+* **Bare-metal:** um driver xHCI escrito em Rust para x86-64, sem sistema operacional
+  (`baremetal-x86/`).
+* **Linux:** Ubuntu Server 24.04.5 (kernel 6.18.55, driver `hid-playstation`, interface
+  `hidraw`) com o programa `hidctl` (`crates/hid-linux/`).
 
-## Sumário
+Os dois usam o **mesmo decodificador de relatórios** em Rust (`Ps5Decoder`, em
+`crates/hid-core/`), com a biblioteca padrão no Linux e em `#![no_std]` no bare-metal. Os dois
+rodam em máquinas virtuais QEMU/KVM no mesmo computador, com a controladora xHCI emulada e o
+controle repassado à VM (`usb-host`).
 
-1. [Como funciona, em uma página](#1-como-funciona-em-uma-página)
-2. [Pré-requisitos](#2-pré-requisitos)
-3. [Como rodar](#3-como-rodar)
-4. [Como testar](#4-como-testar)
-5. [Benchmarks](#5-benchmarks)
-6. [Arquitetura](#6-arquitetura)
-7. [Guia rápido para quem está aprendendo](#7-guia-rápido-para-quem-está-aprendendo)
-8. [Concessões e limitações](#8-concessões-e-limitações)
-9. [Solução de problemas](#9-solução-de-problemas)
+A latência é `L = T2 - T1`:
 
----
-
-## 1. Como funciona, em uma página
-
-Quando você aperta um botão, o controle envia ao computador um pacote de bytes chamado
-**relatório HID**. O DualShock 4, por exemplo, manda ~250 por segundo, com a posição dos
-analógicos, os botões apertados etc., em um formato específico do fabricante.
-
-O projeto faz a tradução desses bytes para um estado legível e igual para qualquer controle:
-
-```
- bytes do controle ──► decodificador (hid-core) ──► ControllerState ──► eventos
- (relatório HID)        específico por modelo        botões, analógicos     "botão A pressionado"
-                                                     gatilhos, direcional
-```
-
-A parte de decodificação (`hid-core`) não usa sistema operacional (`no_std`): não abre
-arquivos, não aloca memória e não lê relógio. Por isso o **mesmo código** roda:
-
-* no **Linux**, lendo um controle de verdade (`hidraw`/`evdev`) ou arquivos de teste;
-* em um **firmware bare-metal** (RISC-V) executado dentro do QEMU, de onde medimos o
-  custo em instruções, a latência e o uso de CPU simulados.
-
-## 2. Pré-requisitos
-
-| Item | Para quê | Como obter |
+| Ponto | Linux | Bare-metal |
 |---|---|---|
-| Rust (edição 2024, versão recente) | compilar tudo | <https://rustup.rs> |
-| Alvo `riscv32imac-unknown-none-elf` | compilar o firmware bare-metal | `rustup target add riscv32imac-unknown-none-elf` |
-| `qemu-system-riscv32` | simular o bare-metal | Arch/CachyOS: `sudo pacman -S qemu-system-riscv` |
-| Um controle (opcional) | testes ao vivo | PS4 por USB, ou Xbox por USB/Bluetooth |
+| **T1** | entrada do tratador de interrupção da xHCI (`bpftrace`, `irq:irq_handler_entry`) | entrada do tratador de interrupção da xHCI (`RDTSCP` + `LFENCE`) |
+| **T2** | retorno do `read` no `hidctl bench` (`clock_gettime`, `CLOCK_MONOTONIC`) | fim da decodificação (`RDTSCP` + `LFENCE`) |
 
-Tudo, exceto a simulação, funciona sem QEMU e sem controle: os testes automáticos usam
-dados sintéticos.
+Cada rodada dura 50 s (5 s de aquecimento descartados, 45 s medidos), com o controle em
+repouso, e são feitas 10 rodadas por cenário. Perdas e duplicidades são verificadas pelo
+contador de relatórios do DualSense (byte 7).
 
-## 3. Como rodar
+## Ambiente de desenvolvimento
 
-Todos os comandos abaixo são executados na raiz do projeto. O programa de linha de comando
-se chama `hidctl` (`cargo run -p hid-linux -- ARGUMENTOS`; tudo depois de `--` vai para ele).
+**VM Linux:** QEMU/KVM com 4 vCPUs, 4 GB de RAM e 30 GB de disco; Ubuntu 24.04.5 LTS Server,
+acessado por SSH; kernel 6.18.55 compilado pela equipe, com suporte a Rust, a configuração
+padrão do x86-64 somada a `kvm_guest.config` e os drivers HID ativados. O kernel precisa ter
+`hid-playstation`, `hidraw`, xHCI, BTF (`/sys/kernel/btf/vmlinux`) e eBPF/kprobes, usados pelo
+`bpftrace`. Escalonador padrão (EEVDF).
 
-### 3.1 Ver quais controles o Linux enxerga
+**VM bare-metal:** QEMU/KVM com 1 vCPU e 512 MB de RAM, sem sistema operacional; o próprio
+driver inicializa o modo longo, o LAPIC, a interrupção MSI-X e a controladora xHCI.
+
+## Como rodar
+
+Todos os comandos partem da raiz do repositório. **Só uma VM por vez** pode ficar com o
+controle: desligue a outra antes de cada campanha.
+
+### 1. Preparar o host
 
 ```sh
-cargo run -p hid-linux -- list
+rustup target add x86_64-unknown-none        # alvo do driver bare-metal
 ```
 
-Mostra os nós `hidraw` (bytes crus) e os gamepads `evdev`. Anote o caminho do seu controle.
-
-### 3.2 Ver o controle funcionando ao vivo
-
-**Xbox ligado por USB** (usa `evdev`, pois nesse modo o Xbox não é HID):
+Permissão para o QEMU repassar o controle (reconecte o cabo depois) e para usar o KVM
+(o usuário precisa estar no grupo `kvm`):
 
 ```sh
-cargo run -p hid-linux -- watch --evdev /dev/input/eventN --changes
-```
-
-**PS4** (usa `hidraw`, que decodifica os bytes crus com o nosso decodificador):
-
-```sh
-cargo run -p hid-linux -- watch --hidraw /dev/hidrawN --kind ps4 --changes
-```
-
-* `--changes` mostra só os eventos (`+ south`, `- south`, `axis lx = 1234`); sem ele, mostra
-  o estado completo a cada relatório.
-* `--secs N` limita a duração. Sem isso, rode até apertar `Ctrl-C`.
-* No fim é impresso um resumo: relatórios, erros, taxa em Hz e o hash dos estados.
-
-### 3.3 Permissão de acesso ao PS4 (`hidraw`)
-
-Por padrão só o `root` lê `/dev/hidraw*`. Crie uma regra do `udev` e reconecte o controle:
-
-```sh
-# /etc/udev/rules.d/70-ps4.rules
-KERNEL=="hidraw*", ATTRS{idVendor}=="054c", TAG+="uaccess"
+# /etc/udev/rules.d/70-dualsense.rules
+SUBSYSTEM=="usb", ATTR{idVendor}=="054c", ATTR{idProduct}=="0ce6", TAG+="uaccess"
 ```
 
 ```sh
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-### 3.4 Gravar e reproduzir uma sessão real
+### 2. Bare-metal
 
 ```sh
-mkdir -p fixtures/real
-cargo run -p hid-linux -- record --hidraw /dev/hidrawN --kind ps4 \
-    --out fixtures/real/ps4-sessao.hidrec --secs 15     # mexa em tudo durante a gravação
-cargo run -p hid-linux -- replay fixtures/real/ps4-sessao.hidrec --print
+cd baremetal-x86
+./rodadas-baremetal.sh 10 50
 ```
 
-Uma gravação reproduz **exatamente** os mesmos bytes quantas vezes quiser, sem o controle
-conectado. `replay` termina com erro se algum relatório não puder ser decodificado, então
-serve como teste de regressão.
+O script compila o driver, e executa 10 rodadas de 50 s, cada uma em uma nova inicialização da
+VM. As saídas ficam em `baremetal-x86/resultados-baremetal/`: `rodada-NN.txt` (uma linha
+`seq,l_ns,parse_ns` por relatório) e `resumo.txt` (média entre as rodadas). Para uma única
+rodada com o resumo na tela: `./iniciar-baremetal.sh`.
 
-### 3.5 Gerar dados sintéticos (sem controle)
+### 3. Linux
+
+**Uma vez**, no host, inicie a VM (a imagem do Ubuntu com o kernel 6.18.55 já instalado) e
+entre por SSH:
 
 ```sh
-cargo run -p hid-linux -- fixtures fixtures            # conjunto padrão (PS4 e Xbox)
-cargo run -p hid-linux -- gen --kind ps4 --scenario mixed --out /tmp/x.hidrec
-cargo run -p hid-linux -- replay /tmp/x.hidrec --print
+DISCO=/caminho/ubuntu-24.04.5.qcow2 scripts/vm-linux.sh     # em um terminal
+ssh -p 2222 usuario@localhost                                # em outro
 ```
 
-Cenários: `idle` (parado), `sweep` (analógicos em círculo), `mash` (botões aleatórios),
-`triggers` (gatilhos) e `mixed` (tudo junto). Use `--ps4-bt` para gerar o formato Bluetooth
-do PS4 (com CRC). A geração é determinística: mesma semente, mesmos bytes.
-
-### 3.6 Rodar a simulação bare-metal
+**Uma vez**, dentro da VM, instale as dependências, congele as versões, compile o `hidctl` e
+confirme o ambiente:
 
 ```sh
-scripts/sim.sh
-scripts/sim.sh --clock 100 --cpi 1.5        # outro clock (MHz) e CPI pessimista
+sudo apt install bpftrace stress-ng time python3 build-essential git
+sudo systemctl disable --now unattended-upgrades
+sudo apt-mark hold linux-image-generic linux-generic
+# instale o Rust 1.99.1 (rustup), clone este repositório e, na raiz dele:
+cargo build --release -p hid-linux
+
+ls /sys/kernel/btf/vmlinux                       # BTF presente
+readlink /sys/bus/hid/devices/*/driver           # termina em hid-playstation
+lsusb -t                                         # DualSense na árvore USB
+grep xhci /proc/interrupts                       # número da IRQ da xHCI (29 no experimento)
 ```
 
-O script compila o firmware, roda no QEMU, confere que o resultado é **idêntico** ao do
-Linux e imprime instruções, latência e uso de CPU. Opções: `--clock MHZ[,MHZ...]`,
-`--cpi F`, `--irq-instr N` (custo de interrupção) e `--rate HZ`. Se o QEMU não estiver no
-`PATH`, use `QEMU=/caminho/qemu-system-riscv32 scripts/sim.sh`.
-
-## 4. Como testar
+**Campanha de latência** (quatro cenários, 10 rodadas cada, embaralhados a cada ciclo):
 
 ```sh
-cargo test --workspace                 # todos os testes automáticos (não precisam de hardware)
-cargo test -p hid-core                 # só os do decodificador
-cargo clippy --workspace --all-targets # sugestões de estilo e bugs comuns
+sudo IRQ=29 scripts/campanha.sh 10 50
 ```
 
-O que os testes garantem:
+| Cenário | Estado | Interrupção da xHCI |
+|---|---|---|
+| `idle-mesmo` | ocioso | no núcleo 2, o mesmo do `hidctl` |
+| `idle-dif` | ocioso | no núcleo 3 |
+| `load-mesmo` | `stress-ng --cpu 4` | no núcleo 2 |
+| `load-dif` | `stress-ng --cpu 4` | no núcleo 3 |
 
-| Teste | Garante |
-|---|---|
-| `ps4_known_usb_report`, `xbox_known_report` | bytes montados à mão decodificam para os valores certos |
-| `ps4_bluetooth_crc` | pacote Bluetooth corrompido é rejeitado (CRC) |
-| `malformed_input_never_panics` | nenhum relatório de qualquer tamanho/conteúdo causa pânico |
-| `error_leaves_state_untouched` | erro de decodificação não estraga o estado anterior |
-| `diff_events`, `queue_overflow_counts_drops` | geração de eventos, zona morta e fila cheia |
-| `roundtrip_every_scenario_both_devices` | estado → bytes → estado volta idêntico (codificador e decodificador concordam) |
-| `recording_roundtrip` | gravar e ler `.hidrec` não altera nada |
-| `corrupt_reports_are_counted_not_fatal` | relatórios ruins são contados, não derrubam o programa |
+Em cada rodada, o `bpftrace` registra T1 (`scripts/t1.bt`) e `hidctl bench`, fixado no núcleo 2
+com `taskset`, registra T2. As saídas ficam em `resultados-linux/<cenário>/rodada-NN/`, e o
+`scripts/analise_latencia.py` imprime, em `resultados-linux/<cenário>/resumo.txt`, o `n`, a
+média, a mediana, o P99, o desvio, o mínimo e o máximo de `L` (µs), além de `sem_irq`,
+`ambiguo` e `perdidos`, que devem ser zero.
 
-Além dos testes automáticos, há três verificações manuais:
-
-1. **Controle real:** `watch ... --changes` e confira se cada botão físico aparece com o
-   nome certo (`south` = A/Cruz, `west` = X/Quadrado...).
-2. **Gravação real:** grave o PS4 (3.4) e rode `replay`; deve terminar sem erros.
-3. **Simulação × Linux:** `scripts/sim.sh` deve terminar com
-   `OK: bare-metal and host decoded every fixture to bit-identical states.`
-
-## 5. Benchmarks
-
-Dois tipos de medida, complementares:
+**Uso de CPU** (ensaio separado de 65 s, sistema ocioso, `hidctl` sem núcleo fixo). Em dois
+terminais da VM:
 
 ```sh
-cargo bench -p hid-bench --bench decode     # Linux: tempo real (Criterion)
-scripts/sim.sh                              # bare-metal simulado: instruções, latência, CPU
+sudo bpftrace scripts/xhci_irq.bt                # Ctrl-C ao final: @chamadas e @ns_total
+sudo /usr/bin/time -v target/release/hidctl bench --hidraw /dev/hidraw0 --secs 65 --out /tmp/cpu.csv
 ```
 
-* O **Criterion** mede tempo real nesta máquina (ns por relatório). Bom para comparar
-  versões do código entre si.
-* A **simulação** conta instruções retiradas no QEMU com `-icount`, o que é
-  **determinístico** (rodar duas vezes dá o mesmo número). Mede quatro etapas por relatório:
-  `overhead` (custo de medir), `walk` (custo do ambiente), `decode` e `pipeline`
-  (decodificar + comparar estados + esvaziar eventos). O `hidctl sim-report` converte isso em
-  latência e uso de CPU para os clocks e o CPI que você escolher.
+### 4. Custo do decodificador (Linux)
 
-Exemplo de leitura: o PS4 por Bluetooth custa ~12× mais instruções que por USB por causa do
-CRC; é o primeiro candidato a otimização.
+Sem o controle, na VM Linux (ou em qualquer máquina com Rust):
 
-Compare **proporções**, não valores absolutos entre as duas medidas (veja as concessões).
-
-## 6. Arquitetura
-
-```
-driver-controller/
-├── Cargo.toml                workspace (vários crates compilados juntos)
-├── crates/
-│   ├── hid-core/             no_std, sem alloc, sem unsafe
-│   │   └── src/  state.rs    estado normalizado (botões, analógicos, gatilhos, direcional)
-│   │             ps4.rs      decodificador do DualShock 4 (USB 0x01 e Bluetooth 0x11 + CRC)
-│   │             xbox.rs     decodificador do Xbox Series (Bluetooth HID 0x01)
-│   │             diff.rs     estado antigo → novo = eventos; fila de tamanho fixo
-│   │             crc32.rs    CRC-32 por tabela (calculada em tempo de compilação)
-│   ├── hid-testkit/          o ambiente de testes genérico (std)
-│   │   └── src/  lib.rs      trait Source: tudo que produz relatórios é uma fonte
-│   │             scenario.rs cenários sintéticos determinísticos → bytes reais de cada controle
-│   │             record.rs   formato de gravação .hidrec
-│   │             harness.rs  executa fonte → decodificador e coleta estatísticas
-│   │             rng.rs      números pseudoaleatórios reproduzíveis
-│   ├── hid-linux/            frontend Linux: o programa `hidctl`
-│   │   └── src/  main.rs     subcomandos (list, watch, record, replay, gen, fixtures, ...)
-│   │             sources.rs  fontes ao vivo: hidraw (bytes crus) e evdev (eventos do kernel)
-│   │             simreport.rs análise da simulação: instruções → latência e CPU
-│   ├── hid-bench/            benchmarks Criterion (tempo real no Linux)
-│   └── hid-baremetal/        firmware RISC-V para o QEMU (fora do workspace; compila à parte)
-├── fixtures/                 arquivos de teste gerados (não vão para o git); capturas reais
-│                             ficam em fixtures/real/
-└── scripts/sim.sh            compila o firmware, roda no QEMU e imprime o relatório
+```sh
+cargo bench -p hid-bench --bench decode
 ```
 
-### Fluxo de dados
+Mede o tempo por relatório nas etapas `decode` e `pipeline`, com relatórios sintéticos do
+DualSense em repouso (`ps5-idle`) e com movimento (`ps5-mixed`).
 
-```
- FONTES (trait Source)                                     CONSUMIDORES
- ┌──────────────────────────┐
- │ cenário sintético        │──┐
- │ arquivo .hidrec          │──┤   bytes     ┌───────────────┐    estado    ┌─────────────┐
- │ /dev/hidraw* (PS4)       │──┼───────────► │ hid-core      │ ───────────► │ diff/eventos│──► hidctl
- │ blob embutido (firmware) │──┘             │ decode()      │              └─────────────┘   benchmarks
- │ /dev/input/event* (Xbox) │──────────────► │ (já é estado) │                                firmware
- └──────────────────────────┘   estado       └───────────────┘
-```
+## Observação
 
 O evdev entrega estado já interpretado pelo kernel, por isso pula o decodificador.
 

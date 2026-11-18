@@ -1,0 +1,8 @@
+// T1 no Linux (artigo, seção 4.3.2): entrada do tratador de interrupção da controladora xHCI.
+// Uso: sudo bpftrace scripts/t1.bt IRQ > t1.txt      (IRQ = número em /proc/interrupts)
+// `nsecs` é o CLOCK_MONOTONIC, o mesmo relógio que o `hidctl bench` usa para T2.
+tracepoint:irq:irq_handler_entry
+/args->irq == $1/
+{
+    printf("%llu\n", nsecs);
+}
