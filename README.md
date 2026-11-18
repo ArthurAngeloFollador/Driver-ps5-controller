@@ -139,7 +139,118 @@ DualSense em repouso (`ps5-idle`) e com movimento (`ps5-mixed`).
 
 ## Observação
 
-O repositório também contém decodificadores e dados de teste para outros controles (PS4 e
-Xbox), a simulação RISC-V (`crates/hid-baremetal`, `scripts/sim.sh`) e outros subcomandos do
-`hidctl`. Eles servem apenas para testes e **não foram levados em consideração no trabalho**,
-cujos resultados vêm exclusivamente do controle DualSense (PS5) pelo procedimento acima.
+O evdev entrega estado já interpretado pelo kernel, por isso pula o decodificador.
+
+### Decisões de projeto
+
+* **Núcleo `no_std`:** o mesmo código roda com e sem sistema operacional, então as medidas
+  de Linux e bare-metal falam do mesmo programa.
+* **Decodificador como função pura** (bytes → estado): sem E/S nem relógio, logo é fácil de
+  testar, de medir e de reaproveitar.
+* **Entrada inválida nunca causa pânico:** vira `DecodeError`, e o estado anterior é preservado.
+* **Fila de eventos de tamanho fixo:** sem `Vec`, porque o bare-metal não tem alocador.
+* **Dados sintéticos passam pelos codificadores reais** (`encode`), então os testes de
+  ida e volta pegam divergências de formato.
+* **Simulação por contagem de instruções:** determinística, ao contrário de medir tempo real.
+
+## 7. Guia rápido para quem está aprendendo
+
+Ordem sugerida de leitura (cada arquivo tem a explicação em português no topo):
+
+1. `crates/hid-core/src/state.rs`: os tipos de dados (`ControllerState`, `Buttons`, `Hat`).
+2. `crates/hid-core/src/lib.rs`: o `trait ReportDecoder` e o `enum DecodeError`.
+3. `crates/hid-core/src/ps4.rs`: o coração do projeto, com a tabela de bytes do relatório
+   e o decodificador (bytes, deslocamentos e máscaras de bits).
+4. `crates/hid-core/tests/decode.rs`: exemplos de uso e o que cada teste garante.
+5. `crates/hid-testkit/src/scenario.rs` e `harness.rs`: como o ambiente de testes funciona.
+6. `crates/hid-linux/src/main.rs` e `sources.rs`: a CLI e a leitura de dispositivos reais.
+7. `crates/hid-baremetal/src/main.rs`: como é um programa sem sistema operacional.
+
+Vocabulário mínimo de Rust usado no projeto:
+
+| Termo | Significado aqui |
+|---|---|
+| *crate* | um pacote Rust (cada pasta em `crates/`) |
+| `&[u8]` | uma "visão" emprestada de bytes (é assim que um relatório chega ao decodificador) |
+| `&mut x` | permissão temporária para modificar `x` |
+| `Result<T, E>` e `?` | ou `Ok(valor)` ou `Err(erro)`; o `?` devolve o erro para quem chamou |
+| `enum` e `match` | tipo com variantes fixas; o compilador obriga a tratar todas |
+| `trait` | uma interface (ex.: "qualquer coisa que decodifica relatórios") |
+| `#![no_std]` | sem a biblioteca padrão (sem SO, sem heap) |
+
+Experimentos para aprender mexendo (rode `cargo test -p hid-core` após cada um):
+
+1. Em `ps4.rs`, troque `>> 5` por `>> 6` na linha do botão Cruz e veja o teste falhar.
+2. Troque a semente do CRC (`BT_CRC_SEED`) e rode `replay fixtures/ps4bt-mixed.hidrec`.
+3. Escreva um teste novo copiando `ps4_known_usb_report` com outros botões, calculando os
+   bytes à mão a partir da tabela em `ps4.rs`.
+4. Exercício: exponha o contador de relatórios do PS4 (`byte 7 >> 2`) em `ControllerState`.
+
+Hábitos úteis: `cargo check` (rápido, só verifica tipos), `cargo clippy` (dicas de estilo) e
+`cargo doc --open -p hid-core` (documentação navegável gerada dos comentários).
+
+## 8. Concessões e limitações
+
+Decisões conscientes e pontos ainda não resolvidos:
+
+**Formatos dos controles**
+
+* Os layouts de bytes do **PS4** (USB e Bluetooth, inclusive o CRC) e do **Xbox
+  Bluetooth** foram escritos a partir de documentação e drivers públicos e validados com
+  relatórios **sintéticos**. Ainda **não foram confrontados com uma captura real**. A
+  primeira tarefa com o hardware é gravar uma sessão do PS4 (seção 3.4) e conferir.
+* O **Xbox por USB não é HID** (usa o protocolo GIP/XInput, tratado pelo driver `xpad` do
+  kernel). Por isso, no USB, lemos o Xbox via **evdev** (o kernel já interpreta), e o
+  decodificador de bytes do Xbox só vale para Bluetooth. O caminho evdev não exercita o
+  nosso decodificador.
+* **Não** há decodificação genérica a partir do *descritor de relatório* HID: cada modelo
+  tem decodificador próprio. É mais simples e rápido, mas cada novo controle exige código.
+* Ainda não lidamos com gyro/acelerômetro, touchpad, bateria, vibração (saída) nem LEDs.
+
+**Simulação bare-metal**
+
+* O QEMU conta instruções, **não** modela pipeline, cache, esperas de memória nem
+  interrupções reais. Latência e CPU em µs são, portanto, **limite inferior**. Use `--cpi`
+  e `--irq-instr` para ser mais pessimista. Valores relativos (ex.: Bluetooth × USB) são a
+  parte confiável.
+* O alvo é **RISC-V 32 bits**. Um Cortex-M (ARM) teria contagens de instruções diferentes.
+* **Não há USB host real no bare-metal:** o firmware reproduz relatórios embutidos, então
+  **não mede latência de USB nem de Bluetooth**, só o custo de processamento do driver.
+  Um driver USB host completo exigiria hardware real.
+* Os números absolutos têm um ruído de algumas instruções que muda com o layout do código
+  gerado; compare execuções feitas com a mesma compilação.
+
+**Benchmarks**
+
+* Tempo real (Criterion) e contagem de instruções (QEMU) medem coisas diferentes e não
+  são comparáveis em valor absoluto. Exemplo real: o CRC pesa ~29× no PC (execução serial)
+  mas ~12× no simulador.
+* A latência "ponta a ponta" (do aperto do botão até o estado no programa) ainda não é
+  medida; só o custo de processamento.
+
+**Projeto**
+
+* Cenários sintéticos são plausíveis, mas não substituem gravações de uso real.
+* O decodificador do Xbox não verifica a faixa de valores dos gatilhos além de mascarar
+  10 bits.
+* Os arquivos de `fixtures/` são gerados e ignorados pelo git (rode `hidctl fixtures
+  fixtures` ou `scripts/sim.sh`); apenas gravações reais em `fixtures/real/` devem ir para o
+  repositório.
+* O firmware fica fora do workspace do Cargo (compila para outra arquitetura), então
+  `cargo build --workspace` **não** o compila; use `scripts/sim.sh`.
+
+## 9. Solução de problemas
+
+| Sintoma | Causa provável e solução |
+|---|---|
+| `hidctl list` mostra `(no permission)` | falta a regra de udev (seção 3.3) |
+| `watch` imprime `samples 0` | nada foi pressionado durante a execução, ou o caminho do dispositivo está errado (confira com `list`) |
+| `qemu-system-riscv32 not found` | instale o QEMU ou defina `QEMU=/caminho/qemu-system-riscv32` |
+| `can't find crate for core` ao compilar o firmware | `rustup target add riscv32imac-unknown-none-elf` |
+| `replay` termina com erro `N reports failed to decode` | os bytes não batem com o `--kind` ou o formato; veja as contagens de CRC/ID/tamanho no resumo |
+| `sim.sh` termina com `MISMATCH` | o firmware e o Linux decodificaram de forma diferente: bug real, investigue o último estado impresso |
+| Botão com nome errado no `watch --evdev` | ajuste a tabela `button_for` em `crates/hid-linux/src/sources.rs` |
+
+## Licença
+
+Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).
