@@ -29,18 +29,6 @@ contador de relatórios do DualSense (byte 7).
 
 ## Ambiente de desenvolvimento
 
-**Hardware** (o mesmo para os dois ambientes):
-
-| Componente | Especificação |
-|---|---|
-| CPU | Intel Core i7-13620H (13ª geração) |
-| RAM | 16 GB DDR5 5600 MHz |
-| Controladora USB | Intel Alder Lake PCH USB 3.2 xHCI |
-| Controle | Sony DualSense (`054c:0ce6`), cabo USB para USB-C |
-
-**Computador físico (host):** Linux com KVM (`/dev/kvm`), QEMU (`qemu-system-x86_64`),
-`objcopy` (binutils) e Rust 1.99.1 via [rustup](https://rustup.rs).
-
 **VM Linux:** QEMU/KVM com 4 vCPUs, 4 GB de RAM e 30 GB de disco; Ubuntu 24.04.5 LTS Server,
 acessado por SSH; kernel 6.18.55 compilado pela equipe, com suporte a Rust, a configuração
 padrão do x86-64 somada a `kvm_guest.config` e os drivers HID ativados. O kernel precisa ter
