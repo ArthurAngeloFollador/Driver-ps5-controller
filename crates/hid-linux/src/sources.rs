@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 ///
 /// Usamos `poll` (chamada do sistema) para dormir sem gastar CPU enquanto o controle
 /// não envia nada. Se um sinal interromper a espera (`EINTR`), tentamos de novo.
-fn poll_readable(fd: RawFd, timeout: Duration) -> io::Result<bool> {
+pub(crate) fn poll_readable(fd: RawFd, timeout: Duration) -> io::Result<bool> {
     let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
     let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
     loop {

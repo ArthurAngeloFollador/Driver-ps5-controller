@@ -1,0 +1,19 @@
+// Uso de CPU no tratador de interrupção (artigo, seção 4.3.3): duração de xhci_irq.
+// Uso: sudo bpftrace scripts/xhci_irq.bt        (Ctrl-C imprime @chamadas e @ns_total)
+kprobe:xhci_irq
+{
+    @ini[tid] = nsecs;
+}
+
+kretprobe:xhci_irq
+/@ini[tid]/
+{
+    @chamadas = count();
+    @ns_total = sum(nsecs - @ini[tid]);
+    delete(@ini[tid]);
+}
+
+END
+{
+    clear(@ini);
+}
