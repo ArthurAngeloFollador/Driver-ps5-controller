@@ -12,6 +12,7 @@
 //! Os argumentos são lidos à mão (sem biblioteca de CLI) para manter o código curto e
 //! fácil de acompanhar para quem está aprendendo Rust.
 
+mod bench;
 mod simreport;
 mod sources;
 
@@ -38,6 +39,7 @@ USAGE:
   hidctl replay FILE [--print]
   hidctl watch  (--evdev /dev/input/eventN | --hidraw /dev/hidrawN --kind <ps4|xbox>)
                 [--secs N] [--idle SECS=5] [--changes]
+  hidctl bench  --hidraw /dev/hidrawN --out FILE [--secs N=50]     (DualSense: coleta de latencia)
   hidctl record --hidraw /dev/hidrawN --kind <ps4|xbox> --out FILE [--secs N=10]
   hidctl blob   FILE.hidrec OUT.bin        (compact blob embedded in the bare-metal firmware)
   hidctl sim-report [FILE|-] [--fixtures DIR=fixtures] [--clock MHZ,MHZ=48,133,400] [--cpi F=1.0]
@@ -113,6 +115,7 @@ fn main() -> ExitCode {
         "replay" => replay(&mut a),
         "watch" => watch(&mut a),
         "record" => record_cmd(&mut a),
+        "bench" => bench_cmd(&mut a),
         "blob" => blob(&mut a),
         "fixtures" => fixtures(&mut a),
         "sim-report" => sim_report(&mut a),
@@ -300,6 +303,15 @@ fn watch(a: &mut Args) -> Res<()> {
     }).map_err(io_err)?;
     print_stats(&st);
     Ok(())
+}
+
+/// `hidctl bench`: coleta de latência do DualSense (veja `bench.rs`).
+fn bench_cmd(a: &mut Args) -> Res<()> {
+    let hidraw = a.opt("--hidraw")?.ok_or("--hidraw required")?;
+    let out = a.opt("--out")?.ok_or("--out required")?;
+    let secs: u64 = a.num("--secs", 50)?;
+    a.done()?;
+    bench::bench(&hidraw, secs, &out)
 }
 
 /// `hidctl record`: grava, de um controle real via hidraw, uma sessão em `.hidrec`.
